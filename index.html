@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Streamer.bot Sound Player</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111827;
+      --panel: #1f2937;
+      --panel-2: #111827;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+      --ok: #10b981;
+      --bad: #ef4444;
+      --accent: #3b82f6;
+      --border: #374151;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Segoe UI, Arial, sans-serif;
+      background: linear-gradient(180deg, var(--bg), #0b1220);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .wrap {
+      max-width: 900px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      background: rgba(31, 41, 55, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    h1 { margin: 0 0 6px 0; font-size: 1.4rem; }
+    p { margin: 0; color: var(--muted); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.86rem;
+      margin-bottom: 4px;
+      color: var(--muted);
+    }
+
+    input, textarea, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 130px;
+      resize: vertical;
+      font-family: Consolas, monospace;
+      font-size: 0.87rem;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .row > button { width: auto; min-width: 115px; cursor: pointer; }
+    .btn-primary { background: #1d4ed8; border-color: #1d4ed8; }
+    .btn-danger { background: #7f1d1d; border-color: #7f1d1d; }
+    .btn-muted { background: #1f2937; }
+
+    #status {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #0b1220;
+    }
+    #status.ok { color: var(--ok); border-color: #065f46; }
+    #status.bad { color: var(--bad); border-color: #7f1d1d; }
+
+    .sounds {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 8px;
+    }
+
+    .sound-btn {
+      text-align: left;
+      background: #0f172a;
+      border-color: #334155;
+      cursor: pointer;
+    }
+
+    pre {
+      margin: 0;
+      max-height: 220px;
+      overflow: auto;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      color: #d1d5db;
+      font-size: 0.8rem;
+    }
+
+    .hint { font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
+    .full { grid-column: 1 / -1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Streamer.bot Sound Player</h1>
+      <p>Connect via secure WebSocket (`wss://`) and play sounds from your Streamer.bot HTTP server.</p>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label for="wsUrl">Streamer.bot WebSocket URL</label>
+          <input id="wsUrl" placeholder="wss://your-tailnet-name.ts.net:8080/" />
+        </div>
+        <div>
+          <label for="httpBase">Streamer.bot HTTP Base URL</label>
+          <input id="httpBase" placeholder="https://your-tailnet-name.ts.net:7474/" />
+        </div>
+        <div>
+          <label for="authToken">WebSocket Password/Token (optional)</label>
+          <input id="authToken" type="password" placeholder="If your server requires auth" />
+        </div>
+        <div>
+          <label for="pathPrefix">Sound Path Prefix (optional)</label>
+          <input id="pathPrefix" placeholder="sounds/  (prepended to relative sound path)" />
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <button id="connectBtn" class="btn-primary">Connect</button>
+        <button id="disconnectBtn" class="btn-danger">Disconnect</button>
+        <button id="saveBtn" class="btn-muted">Save Settings</button>
+        <span id="status">Disconnected</span>
+      </div>
+      <div class="hint">Tip: Host this page over HTTPS too (or open as a local file) so browsers allow `wss://` connections.</div>
+    </div>
+
+    <div class="card">
+      <label for="soundList">Sound Buttons (one per line: <code>Label|relative/or/full/url.mp3</code>)</label>
+      <textarea id="soundList">Air Horn|airhorn.mp3
+Cheer|cheer.wav
+Boo|boo.mp3</textarea>
+      <div class="row" style="margin-top: 10px;">
+        <button id="reloadSoundsBtn" class="btn-primary">Build Buttons</button>
+        <button id="stopBtn" class="btn-danger">Stop Current Sound</button>
+      </div>
+      <div id="sounds" class="sounds" style="margin-top: 10px;"></div>
+    </div>
+
+    <div class="card">
+      <label for="eventPathKeys">Auto-play Keys (comma separated)</label>
+      <input id="eventPathKeys" value="soundUrl,url,file,path,sound,soundFile,audio" />
+      <div class="hint">Incoming WebSocket JSON is scanned for these keys. If found, the matching URL/path is played automatically.</div>
+    </div>
+
+    <div class="card">
+      <label>WebSocket Log</label>
+      <pre id="log"></pre>
+    </div>
+  </div>
+
+  <script>
+    const qs = (id) => document.getElementById(id);
+    const els = {
+      wsUrl: qs("wsUrl"),
+      httpBase: qs("httpBase"),
+      authToken: qs("authToken"),
+      pathPrefix: qs("pathPrefix"),
+      status: qs("status"),
+      soundList: qs("soundList"),
+      sounds: qs("sounds"),
+      log: qs("log"),
+      eventPathKeys: qs("eventPathKeys"),
+      connectBtn: qs("connectBtn"),
+      disconnectBtn: qs("disconnectBtn"),
+      saveBtn: qs("saveBtn"),
+      reloadSoundsBtn: qs("reloadSoundsBtn"),
+      stopBtn: qs("stopBtn")
+    };
+
+    let socket = null;
+    let currentAudio = null;
+
+    function log(message, obj) {
+      const time = new Date().toLocaleTimeString();
+      const line = `[${time}] ${message}`;
+      const payload = obj ? `\n${JSON.stringify(obj, null, 2)}` : "";
+      els.log.textContent = `${line}${payload}\n${els.log.textContent}`.slice(0, 14000);
+    }
+
+    function setStatus(text, ok) {
+      els.status.textContent = text;
+      els.status.classList.remove("ok", "bad");
+      if (ok === true) els.status.classList.add("ok");
+      if (ok === false) els.status.classList.add("bad");
+    }
+
+    function normalizeUrl(base, path) {
+      if (!path) return "";
+      if (/^https?:\/\//i.test(path)) return path;
+      const b = (base || "").replace(/\/+$/, "");
+      const p = path.replace(/^\/+/, "");
+      return `${b}/${p}`;
+    }
+
+    function buildSoundUrl(value) {
+      const raw = (value || "").trim();
+      if (!raw) return "";
+      if (/^https?:\/\//i.test(raw)) return raw;
+      const prefix = (els.pathPrefix.value || "").trim().replace(/^\/+|\/+$/g, "");
+      const path = prefix ? `${prefix}/${raw}` : raw;
+      return normalizeUrl(els.httpBase.value, path);
+    }
+
+    async function playSound(pathOrUrl) {
+      const src = buildSoundUrl(pathOrUrl);
+      if (!src) return;
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+      }
+      currentAudio = new Audio(src);
+      try {
+        await currentAudio.play();
+        log(`Playing: ${src}`);
+      } catch (err) {
+        log(`Play failed: ${String(err)}`);
+      }
+    }
+
+    function parseSoundLines(text) {
+      return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const idx = line.indexOf("|");
+          if (idx === -1) return { label: line, path: line };
+          return {
+            label: line.slice(0, idx).trim() || line.slice(idx + 1).trim(),
+            path: line.slice(idx + 1).trim()
+          };
+        });
+    }
+
+    function renderButtons() {
+      els.sounds.innerHTML = "";
+      const sounds = parseSoundLines(els.soundList.value);
+      sounds.forEach((s) => {
+        const btn = document.createElement("button");
+        btn.className = "sound-btn";
+        btn.textContent = s.label;
+        btn.title = s.path;
+        btn.onclick = () => playSound(s.path);
+        els.sounds.appendChild(btn);
+      });
+    }
+
+    function walkForAudioPath(node, wantedKeys) {
+      if (!node || typeof node !== "object") return null;
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const found = walkForAudioPath(item, wantedKeys);
+          if (found) return found;
+        }
+        return null;
+      }
+      for (const [key, value] of Object.entries(node)) {
+        if (wantedKeys.includes(key.toLowerCase()) && typeof value === "string" && value.trim()) {
+          return value.trim();
+        }
+      }
+      for (const value of Object.values(node)) {
+        const found = walkForAudioPath(value, wantedKeys);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function sendAuthIfNeeded() {
+      const token = els.authToken.value.trim();
+      if (!token || !socket || socket.readyState !== WebSocket.OPEN) return;
+      // Generic auth messages for compatibility with varied setups.
+      socket.send(JSON.stringify({ action: "authenticate", token }));
+      socket.send(JSON.stringify({ request: "Authorize", password: token }));
+      log("Auth message(s) sent.");
+    }
+
+    function connect() {
+      const url = els.wsUrl.value.trim();
+      if (!url) {
+        setStatus("Missing WebSocket URL", false);
+        return;
+      }
+      disconnect();
+      setStatus("Connecting...", null);
+      socket = new WebSocket(url);
+
+      socket.onopen = () => {
+        setStatus("Connected", true);
+        log(`Connected: ${url}`);
+        sendAuthIfNeeded();
+      };
+
+      socket.onclose = (ev) => {
+        setStatus(`Disconnected (${ev.code})`, false);
+        log(`Closed: code=${ev.code}, reason=${ev.reason || "none"}`);
+      };
+
+      socket.onerror = () => {
+        setStatus("WebSocket Error", false);
+        log("WebSocket error");
+      };
+
+      socket.onmessage = (ev) => {
+        const raw = String(ev.data);
+        let parsed = null;
+        try { parsed = JSON.parse(raw); } catch {}
+        log("Message received", parsed || { raw });
+        if (!parsed) return;
+
+        const keys = els.eventPathKeys.value
+          .split(",")
+          .map((k) => k.trim().toLowerCase())
+          .filter(Boolean);
+        const found = walkForAudioPath(parsed, keys);
+        if (found) playSound(found);
+      };
+    }
+
+    function disconnect() {
+      if (!socket) return;
+      socket.close();
+      socket = null;
+    }
+
+    function saveSettings() {
+      const data = {
+        wsUrl: els.wsUrl.value,
+        httpBase: els.httpBase.value,
+        authToken: els.authToken.value,
+        pathPrefix: els.pathPrefix.value,
+        soundList: els.soundList.value,
+        eventPathKeys: els.eventPathKeys.value
+      };
+      localStorage.setItem("streamerbot-sound-player", JSON.stringify(data));
+      log("Settings saved.");
+    }
+
+    function loadSettings() {
+      const raw = localStorage.getItem("streamerbot-sound-player");
+      if (!raw) return;
+      try {
+        const data = JSON.parse(raw);
+        els.wsUrl.value = data.wsUrl || "";
+        els.httpBase.value = data.httpBase || "";
+        els.authToken.value = data.authToken || "";
+        els.pathPrefix.value = data.pathPrefix || "";
+        els.soundList.value = data.soundList || els.soundList.value;
+        els.eventPathKeys.value = data.eventPathKeys || els.eventPathKeys.value;
+      } catch {}
+    }
+
+    els.connectBtn.onclick = connect;
+    els.disconnectBtn.onclick = disconnect;
+    els.saveBtn.onclick = saveSettings;
+    els.reloadSoundsBtn.onclick = renderButtons;
+    els.stopBtn.onclick = () => {
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+      }
+    };
+
+    loadSettings();
+    renderButtons();
+    setStatus("Disconnected", false);
+  </script>
+</body>
+</html>
